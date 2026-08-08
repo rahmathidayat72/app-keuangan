@@ -1,0 +1,233 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Household {
+  id          String   @id @default(uuid())
+  name        String
+  inviteCode  String?  @unique
+  currency    String   @default("IDR") // Default currency
+  savingsGoal Decimal  @default(0) @db.Money
+  groupChatId String? @unique // For Telegram bot integration
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  users     User[]
+  wallets   Wallet[]
+  pockets   Pocket[]
+  categories Category[]
+  transactions Transaction[]
+  savingsGoals SavingsGoal[]
+
+  @@map("households")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String?   // Add password field for credentials provider
+  name          String?
+  image         String?
+  telegramUserId String?  @unique // Global unique for each Telegram user
+  role          UserRole  @default(MEMBER)
+  householdId   String?
+  household     Household? @relation(fields: [householdId], references: [id])
+  notifyWeekly  Boolean   @default(true)
+  notifyMonthly Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  accounts      Account[]
+  sessions      Session[]
+  pockets       Pocket[]
+  transactions  Transaction[]
+  savingsGoals  SavingsGoal[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+model Wallet {
+  id          String    @id @default(uuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  balance     Decimal   @default(0) @db.Money
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  transactions Transaction[]
+  savingsContributions SavingsContribution[]
+
+  @@unique([householdId, name])
+  @@map("wallets")
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  type        CategoryType
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  transactions Transaction[]
+
+  @@unique([householdId, name])
+  @@map("categories")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+model Pocket {
+  id          String    @id @default(uuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  userId      String?    // Optional: if pocket is for a specific user
+  user        User?     @relation(fields: [userId], references: [id])
+  name        String
+  limitAmount Decimal   @default(0) @db.Money
+  // usedAmount  Decimal   @default(0) @db.Money // This will be computed
+  startDate   DateTime
+  endDate     DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  transactions Transaction[]
+
+  @@unique([userId, name]) // A user cannot have two pockets with the same name
+  @@map("pockets")
+}
+
+model Transaction {
+  id               String        @id @default(uuid())
+  householdId      String
+  household        Household     @relation(fields: [householdId], references: [id])
+  userId           String
+  user             User          @relation(fields: [userId], references: [id])
+  walletId         String
+  wallet           Wallet        @relation(fields: [walletId], references: [id])
+  categoryId       String
+  category         Category      @relation(fields: [categoryId], references: [id])
+  pocketId         String?       // Optional: if transaction is tied to a pocket
+  pocket           Pocket?       @relation(fields: [pocketId], references: [id])
+  amount           Decimal       @db.Money
+  type             CategoryType  // INCOME or EXPENSE, denormalized from Category for easier querying
+  description      String?
+  date             DateTime      @default(now())
+  subType          TransactionSubType? // e.g., 'REFUND', 'TRANSFER'
+  status           TransactionStatus   @default(COMPLETED)
+  source           String?       // e.g., 'TELEGRAM_BOT', 'WEB_APP'
+  receiptImageUrl  String?
+  confidenceScore  Float?        // Confidence score from AI parsing, 0.0 - 1.0
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  @@map("transactions")
+}
+
+enum TransactionSubType {
+  REFUND
+  TRANSFER
+  // Add other sub-types as needed
+}
+
+enum TransactionStatus {
+  PENDING     // e.g., waiting for AI processing or user confirmation
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model SavingsGoal {
+  id           String   @id @default(uuid())
+  householdId  String
+  household    Household @relation(fields: [householdId], references: [id])
+  userId       String?  // Optional: goal milik anggota tertentu
+  user         User?    @relation(fields: [userId], references: [id])
+  name         String
+  targetAmount Decimal  @db.Money
+  currentAmount Decimal @default(0) @db.Money
+  targetDate   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  contributions SavingsContribution[]
+
+  @@map("savings_goals")
+}
+
+model SavingsContribution {
+  id         String      @id @default(uuid())
+  goalId     String
+  goal       SavingsGoal @relation(fields: [goalId], references: [id])
+  walletId   String
+  wallet     Wallet      @relation(fields: [walletId], references: [id])
+  amount     Decimal     @db.Money
+  note       String?
+  createdAt  DateTime    @default(now())
+
+  @@map("savings_contributions")
+}
