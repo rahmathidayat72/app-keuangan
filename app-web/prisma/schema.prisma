@@ -27,6 +27,7 @@ model Household {
   categories Category[]
   transactions Transaction[]
   savingsGoals SavingsGoal[]
+  activityLogs ActivityLog[]
 
   @@map("households")
 }
@@ -52,6 +53,7 @@ model User {
   pockets       Pocket[]
   transactions  Transaction[]
   savingsGoals  SavingsGoal[]
+  activityLogs  ActivityLog[]
 
   @@map("users")
 }
@@ -96,8 +98,9 @@ model VerificationToken {
 }
 
 enum UserRole {
-  ADMIN
-  MEMBER
+  SUPER_ADMIN // Role tertinggi global: dapat melihat seluruh log lintas household (hanya via DB)
+  ADMIN // Kepala Keluarga
+  MEMBER // Anggota Keluarga
 }
 
 model Wallet {
@@ -230,4 +233,23 @@ model SavingsContribution {
   createdAt  DateTime    @default(now())
 
   @@map("savings_contributions")
+}
+
+model ActivityLog {
+  id           String      @id @default(uuid())
+  householdId  String?
+  household    Household?  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action       String      // Contoh: CREATE_TRANSACTION, DELETE_WALLET, RESTORE_TRANSACTION, UPDATE_MEMBER_ROLE
+  entityType   String      // TRANSACTION, WALLET, POCKET, SAVINGS_GOAL, USER, HOUSEHOLD, CATEGORY
+  entityId     String?
+  description  String      // Deskripsi ramah pengguna
+  metadata     Json?       // Detail tambahan (nominal, sebelum/sesudah, dll)
+  createdAt    DateTime    @default(now())
+
+  @@index([householdId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("activity_logs")
 }

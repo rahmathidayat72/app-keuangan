@@ -1,5 +1,6 @@
 import { Api } from "grammy";
 import { prisma } from "../prisma";
+import { rolloverPocketPeriod } from "../pockets/rollover";
 
 const fmt = (n: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
@@ -99,13 +100,16 @@ export async function checkPocketOverBudget(
   });
   if (!pocket) return false;
 
+  // Auto-rollover periode bulanan agar alert over-budget memakai periode berjalan
+  const period = await rolloverPocketPeriod(pocket);
+
   const aggregation = await prisma.transaction.aggregate({
     _sum: { amount: true },
     where: {
       pocketId: opts.pocketId,
       type: "EXPENSE",
       deletedAt: null,
-      date: { gte: pocket.startDate, lte: pocket.endDate },
+      date: { gte: period.startDate, lte: period.endDate },
     },
   });
 

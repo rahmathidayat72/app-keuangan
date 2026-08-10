@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 export async function DELETE(
   req: Request,
@@ -34,6 +35,17 @@ export async function DELETE(
     const updated = await prisma.user.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+
+    await logActivity({
+      householdId: admin.householdId,
+      userId: admin.id,
+      actorName: admin.name || admin.email,
+      action: "REMOVE_USER",
+      entityType: "USER",
+      entityId: id,
+      description: `${admin.name || admin.email} mengeluarkan ${targetUser.name || targetUser.email} dari keluarga (soft delete)`,
+      metadata: { removedUserName: targetUser.name, removedUserEmail: targetUser.email },
     });
 
     return NextResponse.json({

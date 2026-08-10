@@ -21,14 +21,14 @@ const navGroups = [
         label: 'Overview',
         sub: 'Analytics & Statistik',
         icon: 'fas fa-chart-pie',
-        color: '#6366f1',
-        bg: 'rgba(99,102,241,0.15)',
+        color: '#818cf8',
+        bg: 'rgba(129,140,248,0.15)',
       },
       {
         href: '/dashboard/pockets',
         label: 'Pocket Budget',
         sub: 'Kelola kantong dana',
-        icon: 'fas fa-wallet',
+        icon: 'fas fa-layer-group',
         color: '#f59e0b',
         bg: 'rgba(245,158,11,0.15)',
       },
@@ -36,35 +36,62 @@ const navGroups = [
         href: '/dashboard/savings',
         label: 'Savings Goal',
         sub: 'Progres tabungan',
-        icon: 'fas fa-piggy-bank',
-        color: '#10b981',
-        bg: 'rgba(16,185,129,0.15)',
+        icon: 'fas fa-seedling',
+        color: '#34d399',
+        bg: 'rgba(52,211,153,0.15)',
+      },
+      {
+        href: '/dashboard/wallets',
+        label: 'Wallet & Rekening',
+        sub: 'Sumber dana keluarga',
+        icon: 'fas fa-vault',
+        color: '#22d3ee',
+        bg: 'rgba(34,211,238,0.15)',
       },
     ],
   },
   {
     label: 'Manajemen',
     links: [
-      {
+{
         href: '/dashboard/trash',
         label: 'Trash & Restore',
         sub: 'Data terhapus',
         icon: 'fas fa-trash-alt',
         color: '#ef4444',
         bg: 'rgba(239,68,68,0.15)',
-        roles: ['ADMIN'],
+        roles: ['ADMIN', 'SUPER_ADMIN'],
+      },
+      {
+        href: '/dashboard/categories',
+        label: 'Kategori',
+        sub: 'Kelompok transaksi',
+        icon: 'fas fa-tags',
+        color: '#f97316',
+        bg: 'rgba(249,115,22,0.15)',
+        roles: ['ADMIN', 'SUPER_ADMIN'],
+      },
+      {
+        href: '/dashboard/activity-logs',
+        label: 'Log Aktivitas',
+        sub: 'Riwayat aksi pengguna',
+        icon: 'fas fa-history',
+        color: '#8b5cf6',
+        bg: 'rgba(139,92,246,0.15)',
+        roles: ['ADMIN', 'SUPER_ADMIN'],
       },
       {
         href: '/dashboard/settings',
         label: 'Pengaturan',
         sub: 'Konfigurasi akun',
-        icon: 'fas fa-cog',
-        color: '#64748b',
-        bg: 'rgba(100,116,139,0.15)',
+        icon: 'fas fa-sliders',
+        color: '#94a3b8',
+        bg: 'rgba(148,163,184,0.15)',
       },
     ],
   },
 ];
+
 
 const SidebarContent: React.FC<{
   currentRole: string;
@@ -93,7 +120,7 @@ const SidebarContent: React.FC<{
           <div className="nex-avatar-ring">
             <div className="nex-avatar">
               {image ? (
-                <Image src={image} alt="User Avatar" fill className="object-cover" />
+                <Image src={image} alt="User Avatar" fill sizes="68px" className="object-cover" />
               ) : (
                 <span className="w-full h-full flex items-center justify-center text-lg font-extrabold text-white bg-[var(--theme-color)]">
                   {initials}
@@ -256,12 +283,12 @@ const AccountSection: React.FC<AccountSectionProps> = ({ children }) => {
             <div className="flex items-center justify-between nex-account-title mb-4 sm:mb-6 gap-3">
               <div className="min-w-0 flex-1">
                 <h2 className="text-xl sm:text-3xl font-extrabold leading-tight text-[var(--title-color)] tracking-tight">Dasbor Keuangan</h2>
-                <p className="text-xs sm:text-sm text-gray-500 mt-0.5 hidden sm:block">Kelola dan tinjau keuangan keluarga Anda</p>
+                <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 hidden sm:block">Kelola dan tinjau keuangan keluarga Anda</p>
               </div>
               <button
                 type="button"
                 aria-label="Toggle mobile menu"
-                className="lg:hidden flex items-center gap-2 rounded-xl border border-gray-200/80 bg-white/90 backdrop-blur-md px-3.5 py-2 text-xs sm:text-sm font-bold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:text-[var(--theme-color)] active:scale-95 shrink-0"
+                className="lg:hidden flex items-center gap-2 rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white/90 dark:bg-[#131c2e]/90 backdrop-blur-md px-3.5 py-2 text-xs sm:text-sm font-bold text-gray-700 dark:text-gray-200 shadow-sm transition-all hover:bg-gray-50 dark:hover:bg-gray-700/40 hover:text-[var(--theme-color)] active:scale-95 shrink-0"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               >
                 <i className={`fas ${isMobileMenuOpen ? 'fa-times' : 'fa-bars'} text-sm text-[var(--theme-color)]`}></i>

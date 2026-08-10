@@ -1,4 +1,5 @@
 import { callOpenRouter } from "./openrouterClient";
+import { compressReceiptImage } from "./imageCompressor";
 import type { ParsedTransactionResult } from "../../types/ai";
 
 interface RawReceiptData {
@@ -25,21 +26,29 @@ function toDataUrl(buffer: Buffer, mimeType: string): string {
 }
 
 function stripMarkdown(raw: string): string {
-  const cleaned = raw
+  let cleaned = raw
     .replace(/```json/gi, "")
     .replace(/```/g, "")
     .trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start !== -1 && end !== -1 && end > start) {
-    return cleaned.slice(start, end + 1);
+    cleaned = cleaned.slice(start, end + 1);
   }
+
+  // Perbaikan umum output model AI: kunci/nilai memakai single-quote
+  // atau spasi setelah koma (valid untuk JSON5, tidak valid untuk JSON murni)
+  cleaned = cleaned
+    .replace(/([{,])\s*'([^']+)'\s*:/g, '$1"$2":')
+    .replace(/:\s*'([^']*)'/g, ':"$1"')
+    .replace(/,\s*}/g, "}")
+    .replace(/,\s*]/g, "]");
+
   return cleaned;
 }
 
 export async function parseReceiptOCR(
-  imageBuffer: Buffer,
-  mimeType: string
+  imageBuffer: Buffer
 ): Promise<ParsedTransactionResult> {
   if (!process.env.OPENROUTER_API_KEY) {
     return {
@@ -52,6 +61,9 @@ export async function parseReceiptOCR(
   }
 
   try {
+    // Kompres + resize gambar agar payload kecil dan tidak memicu timeout upload
+    const compressed = await compressReceiptImage(imageBuffer, 1280, 80);
+
     const rawText = await callOpenRouter(
       [
         {
@@ -59,7 +71,7 @@ export async function parseReceiptOCR(
           content: [
             {
               type: "image_url",
-              image_url: { url: toDataUrl(imageBuffer, mimeType) },
+              image_url: { url: toDataUrl(compressed.buffer, compressed.mimeType) },
             },
             { type: "text", text: OCR_PROMPT },
           ],

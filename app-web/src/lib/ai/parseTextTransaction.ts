@@ -44,15 +44,24 @@ function isAmbiguous(result: ParsedTransactionResult, context: AiParseContext): 
 }
 
 function stripMarkdown(raw: string): string {
-  const cleaned = raw
+  let cleaned = raw
     .replace(/```json/gi, "")
     .replace(/```/g, "")
     .trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start !== -1 && end !== -1 && end > start) {
-    return cleaned.slice(start, end + 1);
+    cleaned = cleaned.slice(start, end + 1);
   }
+
+  // Perbaikan umum output model AI: kunci/nilai memakai single-quote
+  // atau spasi setelah koma (valid untuk JSON5, tidak valid untuk JSON murni)
+  cleaned = cleaned
+    .replace(/([{,])\s*'([^']+)'\s*:/g, '$1"$2":')
+    .replace(/:\s*'([^']*)'/g, ':"$1"')
+    .replace(/,\s*}/g, "}")
+    .replace(/,\s*]/g, "]");
+
   return cleaned;
 }
 

@@ -1,10 +1,14 @@
 import { cookies } from "next/headers";
 import NextAuth, { NextAuthOptions } from "next-auth";
+import type { OAuthConfig } from "next-auth/providers";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
+import type { JWT } from "next-auth/jwt";
 import { prisma } from "../../../../lib/prisma";
 import { UserRole } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
+import { SERVER_INSTANCE_ID } from "../../../../lib/serverInstance";
+import { ensureDefaultCategories } from "../../../../lib/categories/seed";
 
 const generateInviteCode = () => "KH-" + Math.random().toString(36).substring(2, 7).toUpperCase();
 
@@ -26,6 +30,10 @@ export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   session: {
     strategy: "jwt",
+    maxAge: 20 * 60 * 60,
+  },
+  jwt: {
+    maxAge: 20 * 60 * 60,
   },
   pages: {
     signIn: "/login",
@@ -34,10 +42,25 @@ export const authOptions: NextAuthOptions = {
   providers: [
     ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
       ? [
-          GoogleProvider({
-            clientId: process.env.GOOGLE_CLIENT_ID!,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-          }),
+          // Mendefinisikan endpoint Google secara statis agar tidak perlu
+          // melakukan HTTP request ke wellKnown (Issuer.discover()) saat signin
+          // dimulai — ini yang menyebabkan AggregateError pada Node.js v18+
+          {
+            ...GoogleProvider({
+              clientId: process.env.GOOGLE_CLIENT_ID!,
+              clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+              httpOptions: { timeout: 10000 },
+            }),
+            wellKnown: undefined,
+            issuer: "https://accounts.google.com",
+            authorization: {
+              url: "https://accounts.google.com/o/oauth2/v2/auth",
+              params: { scope: "openid email profile" },
+            },
+            token: "https://oauth2.googleapis.com/token",
+            userinfo: "https://openidconnect.googleapis.com/v1/userinfo",
+            jwks_endpoint: "https://www.googleapis.com/oauth2/v3/certs",
+          } as OAuthConfig<{ sub: string; name: string; email: string; picture: string }>,
         ]
       : []),
     CredentialsProvider({
@@ -101,6 +124,8 @@ export const authOptions: NextAuthOptions = {
             });
             newHouseholdId = newHousehold.id;
             newUserRole = UserRole.ADMIN;
+            // Isi kategori default untuk keluarga baru
+            await ensureDefaultCategories(newHouseholdId);
           }
 
           const hashedPassword = await bcrypt.hash(password, 10);
@@ -166,10 +191,16 @@ export const authOptions: NextAuthOptions = {
         const registerRoleParam = cookieStore.get("pending_register_role")?.value;
         const householdNameParam = cookieStore.get("pending_household_name")?.value;
 
-        // Hapus cookies setelah digunakan
-        if (inviteCodeParam) cookieStore.delete("pending_invite_code");
-        if (registerRoleParam) cookieStore.delete("pending_register_role");
-        if (householdNameParam) cookieStore.delete("pending_household_name");
+        // Hapus cookies setelah digunakan (dibungkus try/catch: pada rute GET,
+        // Next.js melarang modifikasi cookie, dan kegagalan di sini tidak boleh
+        // membatalkan proses login Google)
+        try {
+          if (inviteCodeParam) cookieStore.delete("pending_invite_code");
+          if (registerRoleParam) cookieStore.delete("pending_register_role");
+          if (householdNameParam) cookieStore.delete("pending_household_name");
+        } catch (cookieErr) {
+          console.error("Google signIn cleanup cookie error:", cookieErr);
+        }
 
         const existingUser = await prisma.user.findUnique({
           where: { email: user.email as string },
@@ -186,7 +217,11 @@ export const authOptions: NextAuthOptions = {
             if (registerRoleParam === "MEMBER" && inviteCodeParam) {
               const household = await findHouseholdByInviteCode(inviteCodeParam);
               if (!household) {
-                cookieStore.set("auth_error", "KODE_INVALID_GOOGLE", { maxAge: 60 });
+                try {
+                  cookieStore.set("auth_error", "KODE_INVALID_GOOGLE", { maxAge: 60 });
+                } catch (e) {
+                  // Ignore cookie modification restriction in GET handler
+                }
                 return false;
               }
               finalHouseholdId = household.id;
@@ -203,6 +238,8 @@ export const authOptions: NextAuthOptions = {
               });
               finalHouseholdId = household.id;
               finalRole = UserRole.ADMIN;
+              // Isi kategori default untuk keluarga baru
+              await ensureDefaultCategories(finalHouseholdId);
             }
 
             const updatedUser = await prisma.user.update({
@@ -245,7 +282,11 @@ export const authOptions: NextAuthOptions = {
           if (registerRoleParam === "MEMBER" && inviteCodeParam) {
             const household = await findHouseholdByInviteCode(inviteCodeParam);
             if (!household) {
-              cookieStore.set("auth_error", "KODE_INVALID_GOOGLE", { maxAge: 60 });
+              try {
+                cookieStore.set("auth_error", "KODE_INVALID_GOOGLE", { maxAge: 60 });
+              } catch (e) {
+                // Ignore cookie modification restriction in GET handler
+              }
               return false;
             }
             finalHouseholdId = household.id;
@@ -261,6 +302,8 @@ export const authOptions: NextAuthOptions = {
             });
             finalHouseholdId = household.id;
             finalRole = UserRole.ADMIN;
+            // Isi kategori default untuk keluarga baru
+            await ensureDefaultCategories(finalHouseholdId);
           }
 
           const newUser = await prisma.user.create({
@@ -292,6 +335,7 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id;
         token.role = user.role;
         token.householdId = user.householdId;
+        return token;
       }
       if (trigger === "update" && session?.householdId !== undefined) {
         token.householdId = session.householdId;

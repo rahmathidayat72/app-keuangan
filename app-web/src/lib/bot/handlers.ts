@@ -14,7 +14,7 @@ const fmt = (n: number) =>
 async function loadAiContext(householdId: string, userId: string): Promise<AiParseContext> {
   const [wallets, pockets, categories] = await Promise.all([
     prisma.wallet.findMany({ where: { householdId, deletedAt: null }, select: { name: true } }),
-    prisma.pocket.findMany({ where: { householdId, userId, deletedAt: null }, select: { name: true } }),
+    prisma.pocket.findMany({ where: { householdId, deletedAt: null, OR: [{ userId }, { userId: null }] }, select: { name: true } }),
     prisma.category.findMany({ where: { householdId, deletedAt: null }, select: { name: true } }),
   ]);
   return {
@@ -34,7 +34,7 @@ async function resolveByName(
     return prisma.wallet.findFirst({ where: { householdId, name, deletedAt: null }, select: { id: true, name: true } });
   }
   if (kind === "pocket") {
-    return prisma.pocket.findFirst({ where: { householdId, name, userId: userId ?? undefined, deletedAt: null }, select: { id: true, name: true } });
+    return prisma.pocket.findFirst({ where: { householdId, name, deletedAt: null, OR: userId ? [{ userId }, { userId: null }] : [{ userId: null }] }, select: { id: true, name: true } });
   }
   return prisma.category.findFirst({ where: { householdId, name, deletedAt: null }, select: { id: true, name: true } });
 }
@@ -278,56 +278,69 @@ export function registerBotHandlers(bot: Bot) {
     }
     await ctx.reply("⏳ Menganalisis foto struk...");
 
-    const photo = ctx.message?.photo?.at(-1);
-    if (!photo) return;
+    try {
+      const photo = ctx.message?.photo?.at(-1);
+      if (!photo) return;
 
-    const file = await ctx.api.getFile(photo.file_id);
-    const fileUrl = `https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${file.file_path}`;
-    const resp = await fetch(fileUrl);
-    const buffer = Buffer.from(await resp.arrayBuffer());
+      const file = await ctx.api.getFile(photo.file_id);
+      const fileUrl = `https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${file.file_path}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      const resp = await fetch(fileUrl, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!resp.ok) {
+        throw new Error(`Gagal mengunduh foto struk (status ${resp.status})`);
+      }
+      const buffer = Buffer.from(await resp.arrayBuffer());
 
-    const { parseReceiptOCR } = await import("../ai/parseReceiptOCR");
-    const parsed = await parseReceiptOCR(buffer, "image/jpeg");
+      const { parseReceiptOCR } = await import("../ai/parseReceiptOCR");
+      const parsed = await parseReceiptOCR(buffer);
 
-    if (parsed.amount <= 0) {
-      await ctx.reply("🤔 Tidak dapat membaca nominal total dari struk ini. Coba kirim foto yang lebih jelas atau catat manual.");
-      return;
+      if (parsed.amount <= 0) {
+        await ctx.reply("🤔 Tidak dapat membaca nominal total dari struk ini. Coba kirim foto yang lebih jelas atau catat manual.");
+        return;
+      }
+
+      const aiContext = await loadAiContext(user.householdId, user.id);
+      const walletName = parsed.walletName;
+      const categoryName = parsed.categoryName;
+      const wallet = walletName ? await resolveByName(user.householdId, "wallet", walletName) : null;
+      const category = categoryName ? await resolveByName(user.householdId, "category", categoryName) : null;
+
+      const pendingFields: ("wallet" | "pocket" | "category")[] = [];
+      if (!wallet) pendingFields.push("wallet");
+      if (!category) pendingFields.push("category");
+      pendingFields.push("pocket");
+
+      setPending(key, {
+        chatId: key,
+        telegramUserId: telegramId,
+        linkedUser: { id: user.id, name: user.name, role: user.role, householdId: user.householdId },
+        amount: parsed.amount,
+        type: "EXPENSE",
+        walletId: wallet ? (wallet as { id: string }).id : undefined,
+        walletName: wallet ? (wallet as { name: string }).name : undefined,
+        categoryId: category ? (category as { id: string }).id : undefined,
+        categoryName: category ? (category as { name: string }).name : undefined,
+        description: parsed.description ?? `Struk ${parsed.rawInput}`,
+        confidenceScore: parsed.confidenceScore,
+        pendingFields,
+        rawInput: "[foto struk]",
+      });
+
+      if (pendingFields.length > 0) {
+        await ctx.reply("⚠️ Informasi transaksi belum lengkap. Silakan pilih/klarifikasi berikut ini:");
+        await sendClarification(ctx, key);
+        return;
+      }
+
+      await sendConfirmation(ctx, key);
+    } catch (err) {
+      console.error("Foto struk error:", err);
+      await ctx.reply(
+        "❌ Terjadi kendala saat menganalisis foto struk (jaringan atau AI). Coba kirim ulang fotonya, atau catat transaksi manual lewat teks."
+      ).catch(() => undefined);
     }
-
-    const aiContext = await loadAiContext(user.householdId, user.id);
-    const walletName = parsed.walletName;
-    const categoryName = parsed.categoryName;
-    const wallet = walletName ? await resolveByName(user.householdId, "wallet", walletName) : null;
-    const category = categoryName ? await resolveByName(user.householdId, "category", categoryName) : null;
-
-    const pendingFields: ("wallet" | "pocket" | "category")[] = [];
-    if (!wallet) pendingFields.push("wallet");
-    if (!category) pendingFields.push("category");
-    pendingFields.push("pocket");
-
-    setPending(key, {
-      chatId: key,
-      telegramUserId: telegramId,
-      linkedUser: { id: user.id, name: user.name, role: user.role, householdId: user.householdId },
-      amount: parsed.amount,
-      type: "EXPENSE",
-      walletId: wallet ? (wallet as { id: string }).id : undefined,
-      walletName: wallet ? (wallet as { name: string }).name : undefined,
-      categoryId: category ? (category as { id: string }).id : undefined,
-      categoryName: category ? (category as { name: string }).name : undefined,
-      description: parsed.description ?? `Struk ${parsed.rawInput}`,
-      confidenceScore: parsed.confidenceScore,
-      pendingFields,
-      rawInput: "[foto struk]",
-    });
-
-    if (pendingFields.length > 0) {
-      await ctx.reply("⚠️ Informasi transaksi belum lengkap. Silakan pilih/klarifikasi berikut ini:");
-      await sendClarification(ctx, key);
-      return;
-    }
-
-    await sendConfirmation(ctx, key);
   });
 }
 
@@ -386,7 +399,7 @@ async function getChoices(
     return rows.map((r) => ({ id: r.id, label: r.name }));
   }
   const rows = await prisma.pocket.findMany({
-    where: { householdId, userId: pending.linkedUser.id, deletedAt: null },
+    where: { householdId, deletedAt: null, OR: [{ userId: pending.linkedUser.id }, { userId: null }] },
     select: { id: true, name: true },
   });
   return rows.map((r) => ({ id: r.id, label: r.name }));
@@ -413,7 +426,7 @@ async function handleClarification(ctx: Context, key: number, data: string) {
       pending.pendingFields = pending.pendingFields.filter((f) => f !== "wallet");
     }
   } else if (field === "pocket") {
-    const pocket = await prisma.pocket.findFirst({ where: { id, userId: pending.linkedUser.id, deletedAt: null }, select: { id: true, name: true } });
+    const pocket = await prisma.pocket.findFirst({ where: { id, deletedAt: null, OR: [{ userId: pending.linkedUser.id }, { userId: null }] }, select: { id: true, name: true } });
     if (pocket) {
       pending.pocketId = pocket.id;
       pending.pocketName = pocket.name;

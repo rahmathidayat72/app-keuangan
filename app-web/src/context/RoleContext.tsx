@@ -4,7 +4,7 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useSession } from 'next-auth/react';
 
-type Role = 'ADMIN' | 'MEMBER';
+type Role = 'SUPER_ADMIN' | 'ADMIN' | 'MEMBER';
 
 interface RoleContextType {
   currentRole: Role;

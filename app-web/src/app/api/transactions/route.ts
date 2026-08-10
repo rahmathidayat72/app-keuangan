@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess } from "@/lib/auth";
+import { logActivity } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -74,6 +75,16 @@ export async function POST(req: Request) {
     const effectiveType =
       subType === "REFUND" ? "INCOME" : type;
 
+    // Aturan Domain Kategori Lintas Tipe (PRD 6.1): tipe kategori harus sesuai tipe efektif transaksi
+    if (effectiveType !== category.type) {
+      return NextResponse.json(
+        {
+          message: `CATEGORY_TYPE_MISMATCH: Kategori "${category.name}" bertipe ${category.type} tidak cocok untuk transaksi ${effectiveType}. Gunakan kategori yang sesuai, atau buat transaksi ${category.type} dengan kategori ini.`,
+        },
+        { status: 400 }
+      );
+    }
+
     if (effectiveType === "EXPENSE" && Number(wallet.balance) < numAmount) {
       return NextResponse.json(
         { message: `SALDO_INSUFFICIENT: Saldo dompet ${wallet.name} tidak mencukupi untuk transaksi ini.` },
@@ -109,6 +120,24 @@ export async function POST(req: Request) {
       });
 
       return createdTx;
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: effectiveType === "INCOME" ? "CREATE_INCOME" : "CREATE_EXPENSE",
+      entityType: "TRANSACTION",
+      entityId: transaction.id,
+      description: `${user.name || user.email} mencatat ${effectiveType === "INCOME" ? "pemasukan" : "pengeluaran"} ${numAmount.toLocaleString("id-ID")} (${category.name}) via ${wallet.name}`,
+      metadata: {
+        type: effectiveType,
+        amount: numAmount,
+        walletId,
+        categoryId,
+        pocketId: pocketId || null,
+        subType: subType || null,
+      },
     });
 
     return NextResponse.json(transaction, { status: 201 });

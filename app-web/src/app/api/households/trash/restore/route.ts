@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 type RestoreTarget = "wallet" | "category" | "pocket" | "user" | "transaction";
 
@@ -40,6 +41,18 @@ export async function POST(req: Request) {
     }
 
     const restored = await restoreRecord(type, id);
+
+    await logActivity({
+      householdId: admin.householdId,
+      userId: admin.id,
+      actorName: admin.name || admin.email,
+      action: "RESTORE",
+      entityType: type.toUpperCase(),
+      entityId: id,
+      description: `${admin.name || admin.email} memulihkan ${type} ${softDeletedRecord.name ? `"${softDeletedRecord.name}"` : `#${id.slice(0, 8)}`} dari trash`,
+      metadata: { restoredId: id },
+    });
+
     return NextResponse.json({ message: `${type} berhasil dipulihkan`, data: restored });
   } catch (err) {
     const message = String(err);

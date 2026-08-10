@@ -29,6 +29,14 @@ Prioritas disusun dengan fokus pada Frontend terlebih dahulu, diikuti oleh Backe
 - [X] **1.6. Implementasi Otorisasi Berbasis Peran (UI)**
   - [X] Atur tampilan UI berdasarkan peran pengguna (Admin vs Member).
   - [X] Member hanya melihat data pribadi, Admin melihat semua data household.
+- [X] **1.7. Log Aktivitas (Audit Trail) & Role SUPER_ADMIN**
+  - [X] Tambah enum `UserRole.SUPER_ADMIN` (hanya dapat dibuat langsung di database) & hierarki akses (Super Admin dapat akses semua resource Admin/Member).
+  - [X] Model `ActivityLog` (householdId, userId, action, entityType, entityId, description, metadata, createdAt) + migrasi via `prisma db push`.
+  - [X] Helper `logActivity` di `src/lib/logger.ts` (tidak menggagalkan operasi utama).
+  - [X] Pencatatan otomatis log di API: transaction (create/update/delete), wallet, pocket, category, savings goal & allocate, trash restore, remove user.
+  - [X] Endpoint `GET /api/activity-logs`: MEMBER ditolak (403), ADMIN scoped per household, SUPER_ADMIN global + filter householdId; pagination & filter entityType.
+  - [X] Halaman UI `/dashboard/activity-logs` + menu sidebar (Admin & Super Admin) + badge "SUPER ADMIN".
+  - [X] Update otorisasi: `requireRole` hierarki SUPER_ADMIN; `getCurrentUser` tidak wajib household untuk Super Admin; kontrol UI role diperluas ke SUPER_ADMIN (trash, wallets, pockets, settings).
 
 ## 2. Backend & Database
 
@@ -59,13 +67,14 @@ Prioritas disusun dengan fokus pada Frontend terlebih dahulu, diikuti oleh Backe
   - [X] Develop service untuk memanggil Google Gemini API untuk parsing teks.
   - [X] Develop service untuk memanggil Google Gemini API untuk OCR dan parsing foto struk.
   - [X] Implementasi logic *fallback* jika AI gagal mengekstrak data atau `confidenceScore` rendah.
-- [ ] **2.5. Penanganan Edge Cases & Aturan Domain (Backend Logic)**
-  - [ ] Implementasi aturan penanganan **Refund** (sesuai keputusan final di PRD).
-  - [ ] Implementasi validasi **Saldo Minus** pada Wallet (tolak transaksi EXPENSE jika saldo tidak cukup).
-  - [ ] Implementasi aturan **Perubahan Limit Kantong Tengah Bulan**.
-  - [ ] Implementasi logic **User Keluar dari Household** (soft delete user dan data terkait tetap ada).
-  - [ ] Implementasi logic **Restore Data yang Bentrok**.
-  - [ ] Implementasi **Penanganan Konflik Input (Concurrency)** menggunakan `queue` dan `optimistic locking`.
+- [X] **2.5. Penanganan Edge Cases & Aturan Domain (Backend Logic)**
+  - [X] Implementasi aturan penanganan **Refund** (sesuai keputusan final di PRD) — `subType: REFUND` dipaksakan menjadi `INCOME` (menambah saldo wallet); diverifikasi via script test.
+  - [X] Implementasi validasi **Saldo Minus** pada Wallet (tolak transaksi EXPENSE jika saldo tidak cukup) — berlaku di POST/PATCH transaksi, service bot (Telegram), alokasi tabungan, dan update field via `/edit`.
+  - [X] Implementasi aturan **Perubahan Limit Kantong Tengah Bulan** — `limitAmount` terpisah dari `usedAmount` (dihitung real-time dari EXPENSE dalam periode `startDate`–`endDate`), jadi perubahan limit tidak mengubah penggunaan periode berjalan.
+  - [X] Implementasi logic **User Keluar dari Household** (soft delete user dan data terkait tetap ada) — soft delete di `PATCH/DELETE /api/households/users/[id]`.
+  - [X] Implementasi logic **Restore Data yang Bentrok** — endpoint restore menolak (409 RESTORE_CONFLICT) jika nama sudah aktif di household.
+  - [X] Implementasi **Penanganan Konflik Input (Concurrency)** — semua mutasi saldo wallet memakai Prisma `$transaction` (interactive) dengan increment/decrement atomik sehingga update saldo aman saat banyak transaksi berjalan bersamaan.
+  - [X] Bonus penutup celah aturan domain: validasi **Kategori Lintas Tipe** (PRD 6.1) ditolak (400 CATEGORY_TYPE_MISMATCH) di create/PATCH transaksi & service bot; pembuatan **Wallet** & **Pocket** dikunci ke peran ADMIN (PRD 6.2).
 
 ## 3. Telegram Bot
 

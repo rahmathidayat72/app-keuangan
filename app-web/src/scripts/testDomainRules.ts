@@ -78,7 +78,6 @@ async function main() {
     method: "POST",
     body: JSON.stringify({ name: `Test Wallet ${suffix}`, balance: 10000 }),
   });
-  const wallet = walletRes.json?.id ? walletRes.json : walletRes.json?.data;
   const walletId = walletRes.json?.id ?? walletRes.json?.data?.id;
   console.log("Create wallet status:", walletRes.status, "id:", walletId);
 
@@ -89,7 +88,15 @@ async function main() {
   const categoryId = catRes.json?.id ?? catRes.json?.data?.id;
   console.log("Create category status:", catRes.status, "id:", categoryId);
 
-  if (!walletId || !categoryId) {
+  // Kategori INCOME khusus untuk skenario refund (PRD 6.1: kategori lintas tipe dilarang)
+  const refundCatRes = await api(jar, "/api/categories", {
+    method: "POST",
+    body: JSON.stringify({ name: `Test Refund Cat ${suffix}`, type: "INCOME" }),
+  });
+  const refundCategoryId = refundCatRes.json?.id ?? refundCatRes.json?.data?.id;
+  console.log("Create refund category status:", refundCatRes.status, "id:", refundCategoryId);
+
+  if (!walletId || !categoryId || !refundCategoryId) {
     console.error("Gagal membuat data test (cek struktur API wallet/category).");
     return;
   }
@@ -111,12 +118,29 @@ async function main() {
     `status=${expRes.status} msg=${expRes.json?.message ?? JSON.stringify(expRes.json)}`
   );
 
-  // 2. Refund otomatis menjadi INCOME & menambah saldo
+  // 1b. Kategori lintas tipe: EXPENSE dengan kategori INCOME -> harus ditolak 400
+  const mismatchRes = await api(jar, "/api/transactions", {
+    method: "POST",
+    body: JSON.stringify({
+      walletId,
+      categoryId: refundCategoryId,
+      amount: 5000,
+      type: "EXPENSE",
+      description: "uji kategori lintas tipe",
+    }),
+  });
+  logResult(
+    "Kategori lintas tipe ditolak (EXPENSE dgn kategori INCOME)",
+    mismatchRes.status === 400 && JSON.stringify(mismatchRes.json).includes("CATEGORY_TYPE_MISMATCH"),
+    `status=${mismatchRes.status} msg=${mismatchRes.json?.message ?? JSON.stringify(mismatchRes.json)}`
+  );
+
+  // 2. Refund otomatis menjadi INCOME & menambah saldo (dengan kategori Refund bertipe INCOME)
   const refundRes = await api(jar, "/api/transactions", {
     method: "POST",
     body: JSON.stringify({
       walletId,
-      categoryId,
+      categoryId: refundCategoryId,
       amount: 3000,
       type: "EXPENSE", // sengaja EXPENSE, harus dipaksa INCOME oleh subType REFUND
       subType: "REFUND",
@@ -134,7 +158,7 @@ async function main() {
   //    Catatan: skenario bentrok nama TIDAK dapat dipicu lewat alur normal karena constraint
   //    `@@unique([householdId, name])` mencegah wallet bernama sama dibuat. Cabang RESTORE_CONFLICT
   //    di endpoint bersifat defensif (diverifikasi benar secara logika di kode).
-  const walletDel = await api(jar, `/api/wallets/${walletId}`, { method: "DELETE" });
+  await api(jar, `/api/wallets/${walletId}`, { method: "DELETE" });
   const restoreRes = await api(jar, "/api/households/trash/restore", {
     method: "POST",
     body: JSON.stringify({ type: "wallet", id: walletId }),
@@ -149,6 +173,7 @@ async function main() {
   if (refundTx?.id) await api(jar, `/api/transactions/${refundTx.id}`, { method: "DELETE" });
   await api(jar, `/api/wallets/${walletId}`, { method: "DELETE" });
   await api(jar, `/api/categories/${categoryId}`, { method: "DELETE" });
+  await api(jar, `/api/categories/${refundCategoryId}`, { method: "DELETE" });
   console.log("Cleanup selesai.");
 }
 

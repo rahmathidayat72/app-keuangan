@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess, requireRole } from "@/lib/auth";
 import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 export async function GET(
   req: Request,
@@ -69,6 +70,9 @@ export async function PATCH(
       return NextResponse.json({ message: "Pocket tidak ditemukan" }, { status: 404 });
     }
 
+    const isShared = userId === "ALL" || userId === "" || userId === null || userId === undefined;
+    const targetUserId = isShared ? null : userId;
+
     const updatedPocket = await prisma.pocket.update({
       where: { id },
       data: {
@@ -76,7 +80,22 @@ export async function PATCH(
         ...(limitAmount !== undefined && { limitAmount: Number(limitAmount) }),
         ...(startDate !== undefined && { startDate: new Date(startDate) }),
         ...(endDate !== undefined && { endDate: new Date(endDate) }),
-        ...(userId !== undefined && { userId: userId || null }),
+        ...(userId !== undefined && { userId: targetUserId }),
+      },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "UPDATE_POCKET",
+      entityType: "POCKET",
+      entityId: id,
+      description: `${user.name || user.email} memperbarui kantong "${pocket.name}"${limitAmount !== undefined ? ` · limit → ${Number(limitAmount).toLocaleString("id-ID")}` : ""}${userId !== undefined && isShared ? " · menjadi kantong bersama" : ""}`,
+      metadata: {
+        name: name ?? pocket.name,
+        limitAmount: limitAmount !== undefined ? Number(limitAmount) : Number(pocket.limitAmount),
+        userId: userId !== undefined ? targetUserId : pocket.userId,
       },
     });
 
@@ -111,6 +130,17 @@ export async function DELETE(
     const softDeleted = await prisma.pocket.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "DELETE_POCKET",
+      entityType: "POCKET",
+      entityId: id,
+      description: `${user.name || user.email} menghapus kantong "${pocket.name}" (soft delete)`,
+      metadata: { name: pocket.name, limitAmount: Number(pocket.limitAmount) },
     });
 
     return NextResponse.json({ message: "Pocket berhasil dihapus (soft delete)", pocket: softDeleted });

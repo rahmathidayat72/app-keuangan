@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess, requireRole } from "@/lib/auth";
 import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 export async function GET(
   req: Request,
@@ -61,6 +62,17 @@ export async function PATCH(
       },
     });
 
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "UPDATE_WALLET",
+      entityType: "WALLET",
+      entityId: id,
+      description: `${user.name || user.email} memperbarui rekening "${wallet.name}"${name !== undefined && name !== wallet.name ? ` menjadi "${name}"` : ""}${balance !== undefined ? ` · saldo → ${Number(balance).toLocaleString("id-ID")}` : ""}`,
+      metadata: { name: name ?? wallet.name, balance: balance !== undefined ? Number(balance) : Number(wallet.balance) },
+    });
+
     return NextResponse.json(updatedWallet);
   } catch (err) {
     const message = String(err);
@@ -92,6 +104,17 @@ export async function DELETE(
     const softDeleted = await prisma.wallet.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "DELETE_WALLET",
+      entityType: "WALLET",
+      entityId: id,
+      description: `${user.name || user.email} menghapus rekening "${wallet.name}" (soft delete)`,
+      metadata: { name: wallet.name, balance: Number(wallet.balance) },
     });
 
     return NextResponse.json({ message: "Wallet berhasil dihapus (soft delete)", wallet: softDeleted });

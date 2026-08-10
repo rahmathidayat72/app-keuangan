@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess } from "@/lib/auth";
+import { logActivity } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -49,6 +50,17 @@ export async function POST(req: Request) {
         householdId: user.householdId,
         userId: userId || user.id,
       },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "CREATE_SAVINGS_GOAL",
+      entityType: "SAVINGS_GOAL",
+      entityId: goal.id,
+      description: `${user.name || user.email} menambah target tabungan "${name}" sebesar ${numTarget.toLocaleString("id-ID")}`,
+      metadata: { name, targetAmount: numTarget },
     });
 
     return NextResponse.json(goal, { status: 201 });

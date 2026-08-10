@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireHouseholdAccess } from "@/lib/auth";
+import { requireHouseholdAccess, requireRole } from "@/lib/auth";
+import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -23,7 +25,8 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const user = await requireHouseholdAccess();
+    // PRD 6.2: hanya ADMIN (Kepala Keluarga) yang boleh membuat/mengelola wallet
+    const user = await requireRole(UserRole.ADMIN);
     const body = await req.json();
     const { name, balance } = body;
 
@@ -37,6 +40,17 @@ export async function POST(req: Request) {
         balance: balance ? Number(balance) : 0,
         householdId: user.householdId,
       },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "CREATE_WALLET",
+      entityType: "WALLET",
+      entityId: wallet.id,
+      description: `${user.name || user.email} menambah rekening "${name}" dengan saldo awal ${Number(balance || 0).toLocaleString("id-ID")}`,
+      metadata: { name, balance: Number(balance || 0) },
     });
 
     return NextResponse.json(wallet, { status: 201 });

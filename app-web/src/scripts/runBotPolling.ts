@@ -1,5 +1,10 @@
 import "dotenv/config";
+import dns from "node:dns";
 import { bot } from "../lib/bot/bot";
+
+// Paksa resolusi DNS IPv4-first agar fetch ke Telegram/OpenRouter tidak
+// menggantung timeout (dual-stack IPv6 issue pada beberapa jaringan).
+dns.setDefaultResultOrder("ipv4first");
 
 async function main() {
   if (!bot) {

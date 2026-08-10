@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess } from "@/lib/auth";
+import { logActivity } from "@/lib/logger";
+import { ensureDefaultCategories } from "@/lib/categories/seed";
 
 export async function GET() {
   try {
     const user = await requireHouseholdAccess();
+
+    // Backfill: jika keluarga belum punya kategori, isi kategori default otomatis
+    await ensureDefaultCategories(user.householdId);
 
     const categories = await prisma.category.findMany({
       where: {
@@ -42,6 +47,17 @@ export async function POST(req: Request) {
         type,
         householdId: user.householdId,
       },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "CREATE_CATEGORY",
+      entityType: "CATEGORY",
+      entityId: category.id,
+      description: `${user.name || user.email} menambah kategori "${name}" (${type})`,
+      metadata: { name, type },
     });
 
     return NextResponse.json(category, { status: 201 });

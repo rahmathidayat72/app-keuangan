@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess, requireRole } from "@/lib/auth";
 import { UserRole } from "@prisma/client";
+import { logActivity } from "@/lib/logger";
 
 export async function GET(
   req: Request,
@@ -61,6 +62,17 @@ export async function PATCH(
       },
     });
 
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "UPDATE_CATEGORY",
+      entityType: "CATEGORY",
+      entityId: id,
+      description: `${user.name || user.email} memperbarui kategori "${category.name}"${name !== undefined && name !== category.name ? ` menjadi "${name}"` : ""}${type !== undefined ? ` · tipe ${type}` : ""}`,
+      metadata: { name: name ?? category.name, type: type ?? category.type },
+    });
+
     return NextResponse.json(updatedCategory);
   } catch (err) {
     const message = String(err);
@@ -92,6 +104,17 @@ export async function DELETE(
     const softDeleted = await prisma.category.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "DELETE_CATEGORY",
+      entityType: "CATEGORY",
+      entityId: id,
+      description: `${user.name || user.email} menghapus kategori "${category.name}" (soft delete)`,
+      metadata: { name: category.name, type: category.type },
     });
 
     return NextResponse.json({ message: "Kategori berhasil dihapus (soft delete)", category: softDeleted });

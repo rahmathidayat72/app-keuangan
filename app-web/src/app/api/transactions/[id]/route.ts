@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireHouseholdAccess } from "@/lib/auth";
+import { logActivity } from "@/lib/logger";
 
 export async function GET(
   req: Request,
@@ -109,6 +110,24 @@ export async function PATCH(
       }
     }
 
+    // Aturan Domain Kategori Lintas Tipe (PRD 6.1): validasi kategori bila diubah
+    if (categoryId !== undefined && categoryId !== existingTx.categoryId) {
+      const category = await prisma.category.findFirst({
+        where: { id: categoryId, householdId: user.householdId, deletedAt: null },
+      });
+      if (!category) {
+        return NextResponse.json({ message: "Kategori tidak ditemukan" }, { status: 404 });
+      }
+      if (newType !== category.type) {
+        return NextResponse.json(
+          {
+            message: `CATEGORY_TYPE_MISMATCH: Kategori "${category.name}" bertipe ${category.type} tidak cocok untuk transaksi ${newType}.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const updatedTx = await prisma.$transaction(async (tx) => {
       const oldBalanceRevert = existingTx.type === "INCOME" ? -Number(existingTx.amount) : Number(existingTx.amount);
       await tx.wallet.update({
@@ -135,6 +154,23 @@ export async function PATCH(
           ...(subType !== undefined && { subType }),
         },
       });
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "UPDATE_TRANSACTION",
+      entityType: "TRANSACTION",
+      entityId: id,
+      description: `${user.name || user.email} memperbarui transaksi${existingTx.description ? ` "${existingTx.description}"` : ` #${existingTx.id.slice(0, 8)}`}${newAmount !== Number(existingTx.amount) ? ` → ${newAmount.toLocaleString("id-ID")}` : ""}`,
+      metadata: {
+        amount: newAmount,
+        walletId: newWalletId,
+        categoryId: categoryId ?? existingTx.categoryId,
+        pocketId: pocketId ?? existingTx.pocketId ?? null,
+        type: newType,
+      },
     });
 
     return NextResponse.json(updatedTx);
@@ -178,6 +214,17 @@ export async function DELETE(
         where: { id },
         data: { deletedAt: new Date() },
       });
+    });
+
+    await logActivity({
+      householdId: user.householdId,
+      userId: user.id,
+      actorName: user.name || user.email,
+      action: "DELETE_TRANSACTION",
+      entityType: "TRANSACTION",
+      entityId: id,
+      description: `${user.name || user.email} menghapus transaksi ${existingTx.description || ""} (${Number(existingTx.amount).toLocaleString("id-ID")})`,
+      metadata: { amount: Number(existingTx.amount), type: existingTx.type },
     });
 
     return NextResponse.json({

@@ -1,4 +1,5 @@
 import { prisma } from "../prisma";
+import { rolloverPocketPeriod } from "../pockets/rollover";
 import type { CategoryType, TransactionStatus, TransactionSubType } from "@prisma/client";
 
 export interface CreateTransactionInput {
@@ -50,6 +51,13 @@ export async function createTransaction(
     throw new TransactionError("Kategori tidak ditemukan.");
   }
 
+  // Aturan Domain Kategori Lintas Tipe (PRD 6.1)
+  if (effectiveType !== category.type) {
+    throw new TransactionError(
+      `CATEGORY_TYPE_MISMATCH: Kategori "${category.name}" bertipe ${category.type} tidak cocok untuk transaksi ${effectiveType}.`
+    );
+  }
+
   const transaction = await prisma.$transaction(async (tx) => {
     const created = await tx.transaction.create({
       data: {
@@ -92,13 +100,16 @@ export async function getPocketUsage(
   });
   if (!pocket) return null;
 
+  // Auto-rollover periode bulanan agar sisa jatah dihitung pada bulan berjalan
+  const period = await rolloverPocketPeriod(pocket);
+
   const aggregation = await prisma.transaction.aggregate({
     _sum: { amount: true },
     where: {
       pocketId,
       type: "EXPENSE",
       deletedAt: null,
-      date: { gte: pocket.startDate, lte: pocket.endDate },
+      date: { gte: period.startDate, lte: period.endDate },
     },
   });
 
